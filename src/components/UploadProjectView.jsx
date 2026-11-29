@@ -1,6 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { CloudUpload, FileText, RefreshCw, X, CheckCircle2 } from 'lucide-react';
+import {
+  CloudUpload,
+  FileText,
+  RefreshCw,
+  X,
+  CheckCircle2,
+  Search,
+  AlertTriangle,
+  ShieldCheck,
+} from 'lucide-react';
 import { apiRequest } from '../api.js';
 
 const STATUS_STYLE = {
@@ -31,6 +40,8 @@ export function UploadProjectView({
   const [reportFile, setReportFile] = useState(null);
 
   const [submitting, setSubmitting] = useState(false);
+  const [checkingOriginality, setCheckingOriginality] = useState(false);
+  const [originalityAudit, setOriginalityAudit] = useState(null);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
 
@@ -84,13 +95,14 @@ export function UploadProjectView({
         formData.append('reportPdf', reportFile);
       }
 
-      await apiRequest('/api/projects', {
+      const submission = await apiRequest('/api/projects', {
         method: 'POST',
         token,
         body: formData,
         isFormData: true,
       });
 
+      setOriginalityAudit(submission.project.audit);
       setTitle('');
       setDomain('');
       setGuideName('');
@@ -99,13 +111,33 @@ export function UploadProjectView({
       setRepositoryUrl('');
       setAbstract('');
       setReportFile(null);
-      setFormSuccess('Deliverable submitted for faculty review.');
+      setFormSuccess(
+        `Deliverable submitted for faculty review. Archive originality estimate: ${submission.project.audit.originalityScore}%.`
+      );
       await loadMySubmissions();
       onProjectSubmitted();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Failed to upload project.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleOriginalityCheck = async () => {
+    setFormError('');
+    setFormSuccess('');
+    setCheckingOriginality(true);
+    try {
+      const result = await apiRequest('/api/projects/originality-check', {
+        method: 'POST',
+        token,
+        body: { title: title.trim(), abstract: abstract.trim() },
+      });
+      setOriginalityAudit(result.audit);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to check archive similarity.');
+    } finally {
+      setCheckingOriginality(false);
     }
   };
 
@@ -169,7 +201,10 @@ export function UploadProjectView({
                 type="text"
                 required
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setOriginalityAudit(null);
+                }}
                 placeholder="e.g., Automated Clinical Triage Pipeline using NLP"
                 className="w-full rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#2563EB]"
               />
@@ -325,10 +360,62 @@ export function UploadProjectView({
                 required
                 rows={4}
                 value={abstract}
-                onChange={(e) => setAbstract(e.target.value)}
+                onChange={(e) => {
+                  setAbstract(e.target.value);
+                  setOriginalityAudit(null);
+                }}
                 placeholder="Provide a concise summary..."
                 className="w-full rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#2563EB] resize-y"
               />
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-slate-800">Repository originality audit</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                    Compares title and abstract with projects already in this repository. This is
+                    not an AI-writing detector or a misconduct finding.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={checkingOriginality || submitting || !title.trim() || !abstract.trim()}
+                  onClick={handleOriginalityCheck}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  {checkingOriginality ? 'Checking...' : 'Check repository'}
+                </button>
+              </div>
+              {originalityAudit && (
+                <div
+                  className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs ${
+                    originalityAudit.similarityScore >= 20
+                      ? 'border-amber-200 bg-amber-50 text-amber-900'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  }`}
+                >
+                  {originalityAudit.similarityScore >= 20 ? (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  ) : (
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                  )}
+                  <div>
+                    <p className="font-bold">
+                      Repository originality estimate: {originalityAudit.originalityScore}% ·
+                      similarity: {originalityAudit.similarityScore}%
+                    </p>
+                    {originalityAudit.matchedProjectTitle ? (
+                      <p className="mt-0.5">
+                        Closest archive match: {originalityAudit.matchedProjectTitle}
+                      </p>
+                    ) : (
+                      <p className="mt-0.5">No close match found in the project archive.</p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {formError && (
@@ -409,6 +496,14 @@ export function UploadProjectView({
                     <span className="font-bold text-slate-800">Faculty Feedback: </span>
                     {proj.facultyFeedback}
                   </div>
+
+                  {proj.originalityScore !== null && proj.originalityScore !== undefined && (
+                    <p className="text-[11px] text-slate-500">
+                      Repository originality estimate: {proj.originalityScore}% · Similarity:{' '}
+                      {proj.similarityScore}%
+                      {proj.matchedProjectTitle && ` · Closest match: ${proj.matchedProjectTitle}`}
+                    </p>
+                  )}
 
                   {(proj.status === 'Needs Revision' || proj.status === 'Rejected') && (
                     <button

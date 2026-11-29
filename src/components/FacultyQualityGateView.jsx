@@ -87,7 +87,8 @@ export function FacultyQualityGateView({ token, user, onReviewSaved }) {
               Faculty Review Quality Gate
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Update submission status and leave feedback comments for students.
+              Review repository similarity estimates alongside each submission. They are not AI
+              writing detection or proof of plagiarism.
             </p>
           </div>
 
@@ -134,6 +135,7 @@ export function FacultyQualityGateView({ token, user, onReviewSaved }) {
                 <th className="py-3.5 px-5">Title & Details</th>
                 <th className="py-3.5 px-4">Student & Batch</th>
                 <th className="py-3.5 px-4">Guide</th>
+                <th className="py-3.5 px-4 min-w-[190px]">Repository Audit</th>
                 <th className="py-3.5 px-4 min-w-[280px]">Status & Feedback Comments</th>
                 <th className="py-3.5 px-5 text-right">Action</th>
               </tr>
@@ -141,13 +143,13 @@ export function FacultyQualityGateView({ token, user, onReviewSaved }) {
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-400">
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
                     Loading submissions for evaluation...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-500">
+                  <td colSpan={6} className="py-10 text-center text-slate-500">
                     No project submissions match this filter.
                   </td>
                 </tr>
@@ -206,6 +208,26 @@ export function FacultyQualityGateView({ token, user, onReviewSaved }) {
 
                       <td className="py-4 px-4 text-slate-700 whitespace-nowrap">
                         {proj.guideName}
+                      </td>
+
+                      <td className="py-4 px-4">
+                        {proj.originalityScore === null || proj.originalityScore === undefined ? (
+                          <span className="text-slate-400">Not audited</span>
+                        ) : (
+                          <div>
+                            <div className="font-semibold text-slate-800">
+                              Originality estimate: {proj.originalityScore}%
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-slate-500">
+                              {proj.similarityScore}% archive similarity
+                            </div>
+                            {proj.matchedProjectTitle && (
+                              <div className="mt-1 text-[11px] text-amber-800">
+                                Closest match: {proj.matchedProjectTitle}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-4 px-4 space-y-2">

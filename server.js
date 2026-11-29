@@ -8,6 +8,7 @@ import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import { connectDatabase } from './server/db.js';
 import { User, Project, Task, Category } from './server/models.js';
+import { auditProjectOriginality } from './server/originality.js';
 import {
   requireAuth,
   requireRole,
@@ -362,6 +363,38 @@ async function startServer() {
   });
 
   // 4. Projects (Discovery, Submission, Revision, Faculty Review, Bookmarks)
+  app.post(
+    '/api/projects/originality-check',
+    requireAuth,
+    requireRole('student', 'admin'),
+    async (req, res) => {
+      try {
+        const title = asSafeString(req.body?.title, 180);
+        const abstract = asSafeString(req.body?.abstract, 3000);
+        if (!title || !abstract) {
+          res.status(400).json({ error: 'Project title and abstract are required for an audit.' });
+          return;
+        }
+
+        const archivedProjects = await Project.find({})
+          .select('_id title abstract reportHash')
+          .lean();
+        const audit = auditProjectOriginality(title, abstract, archivedProjects);
+        res.json({
+          audit: {
+            originalityScore: audit.originalityScore,
+            similarityScore: audit.similarityScore,
+            matchedProjectId: audit.matchedProjectId,
+            matchedProjectTitle: audit.matchedProjectTitle,
+            auditedAt: audit.auditedAt,
+          },
+        });
+      } catch {
+        res.status(500).json({ error: 'Unable to compare this submission with the project archive.' });
+      }
+    }
+  );
+
   app.get('/api/projects', requireAuth, async (req, res) => {
     try {
       const q = asSafeString(req.query.q, 200);
@@ -421,6 +454,11 @@ async function startServer() {
           repositoryUrl: p.repositoryUrl || '',
           hasReport: Boolean(p.reportFileName),
           reportOriginalName: p.reportOriginalName || '',
+          originalityScore: p.originalityScore ?? null,
+          similarityScore: p.similarityScore ?? null,
+          matchedProjectId: p.matchedProjectId ? p.matchedProjectId.toString() : '',
+          matchedProjectTitle: p.matchedProjectTitle || '',
+          originalityAuditedAt: p.originalityAuditedAt || null,
           status: p.status,
           facultyFeedback: p.facultyFeedback,
           reviewedBy: p.reviewedBy || '',
@@ -486,6 +524,18 @@ async function startServer() {
 
         const currentUser = await User.findById(req.user.id);
         const guideUser = await User.findOne({ role: 'faculty', fullName: guideName });
+        const reportHash = req.file
+          ? crypto.createHash('sha256').update(fs.readFileSync(req.file.path)).digest('hex')
+          : '';
+        const archivedProjects = await Project.find({})
+          .select('_id title abstract reportHash')
+          .lean();
+        const originalityAudit = auditProjectOriginality(
+          title,
+          abstract,
+          archivedProjects,
+          reportHash
+        );
 
         const project = await Project.create({
           title,
@@ -503,6 +553,13 @@ async function startServer() {
           repositoryUrl,
           reportFileName: req.file?.filename,
           reportOriginalName: req.file?.originalname,
+          reportHash,
+          originalityScore: originalityAudit.originalityScore,
+          similarityScore: originalityAudit.similarityScore,
+          matchedProjectId: originalityAudit.matchedProjectId || undefined,
+          matchedProjectTitle: originalityAudit.matchedProjectTitle,
+          originalityAuditMethod: originalityAudit.auditMethod,
+          originalityAuditedAt: originalityAudit.auditedAt,
           status: 'Pending Review',
           facultyFeedback: 'Awaiting initial evaluation.',
         });
@@ -512,6 +569,11 @@ async function startServer() {
             id: project._id.toString(),
             title: project.title,
             status: project.status,
+            audit: {
+              originalityScore: project.originalityScore,
+              similarityScore: project.similarityScore,
+              matchedProjectTitle: project.matchedProjectTitle,
+            },
           },
         });
       } catch {
@@ -560,6 +622,22 @@ async function startServer() {
             .filter(Boolean)
             .slice(0, 12);
         }
+
+        const archivedProjects = await Project.find({ _id: { $ne: project._id } })
+          .select('_id title abstract reportHash')
+          .lean();
+        const originalityAudit = auditProjectOriginality(
+          project.title,
+          project.abstract,
+          archivedProjects,
+          project.reportHash || ''
+        );
+        project.originalityScore = originalityAudit.originalityScore;
+        project.similarityScore = originalityAudit.similarityScore;
+        project.matchedProjectId = originalityAudit.matchedProjectId || undefined;
+        project.matchedProjectTitle = originalityAudit.matchedProjectTitle;
+        project.originalityAuditMethod = originalityAudit.auditMethod;
+        project.originalityAuditedAt = originalityAudit.auditedAt;
 
         project.status = 'Pending Review';
         project.facultyFeedback = 'Revised and resubmitted for faculty verification.';

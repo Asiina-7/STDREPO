@@ -35,6 +35,13 @@ const ProjectSchema = new Schema(
     repositoryUrl: { type: String, trim: true },
     reportFileName: { type: String, trim: true },
     reportOriginalName: { type: String, trim: true },
+    reportHash: { type: String, trim: true },
+    originalityScore: { type: Number, min: 0, max: 100 },
+    similarityScore: { type: Number, min: 0, max: 100 },
+    matchedProjectId: { type: Schema.Types.ObjectId, ref: 'Project' },
+    matchedProjectTitle: { type: String, trim: true },
+    originalityAuditMethod: { type: String, trim: true },
+    originalityAuditedAt: { type: Date },
     status: {
       type: String,
       enum: ['Pending Review', 'Approved', 'Needs Revision', 'Rejected'],
