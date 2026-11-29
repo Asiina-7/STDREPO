@@ -1021,7 +1021,12 @@ async function startServer() {
   // Serve Vite middleware in dev, or built dist in prod
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        watch: {
+          ignored: ['**/data/**', '**/uploads/**', '**/node_modules/**'],
+        },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

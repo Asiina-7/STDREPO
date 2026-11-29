@@ -33,7 +33,9 @@ export default defineConfig(() => {
     },
     server: {
       hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      watch: {
+        ignored: ['**/data/**', '**/uploads/**', '**/node_modules/**'],
+      },
     },
   };
 });
