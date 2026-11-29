@@ -1,0 +1,6 @@
+{
+  "name": "STDREPO — Departmental Academic Project Repository",
+  "description": "Centralized academic project discovery, faculty quality gate review, archival repository, and role-based task & credential portal for the Department of Computer Applications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
